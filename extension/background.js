@@ -28,7 +28,7 @@ function clean(cfg) {
   return {
     agencyId: /^[A-Za-z0-9_-]{3,40}$/.test(cfg.agencyId || '') ? cfg.agencyId : '',
     country: /^[A-Za-z]{2}$/.test(cfg.country || '') ? cfg.country.toUpperCase() : 'US',
-    minPosts: n(cfg.minPosts, 1, 1000, 60), days: n(cfg.days, 1, 90, 30), minViews: n(cfg.minViews, 0, 1e9, 5000), maxPages: n(cfg.maxPages, 1, 60, 60),
+    minPosts: n(cfg.minPosts, 1, 1000, 60), minAvg: n(cfg.minAvg, 0, 1e9, 0), days: n(cfg.days, 1, 90, 30), minViews: n(cfg.minViews, 0, 1e9, 5000), maxPages: n(cfg.maxPages, 1, 60, 60),
     include: s(cfg.include), exclude: s(cfg.exclude), needEmail: !!cfg.needEmail,
     known: Array.isArray(cfg.known) ? cfg.known.slice(0, 20000).map((h) => String(h).slice(0, 60)) : [],
   };

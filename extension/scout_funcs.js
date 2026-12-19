@@ -75,7 +75,8 @@ async function scoutPartner(cfg) {
           const j = await fetch('/api/agency-data/author_market/core_metrics?author_id=' + c.creator_id + '&start_date=' + f(start) + '&end_date=' + f(end), { credentials: 'include', headers: H }).then((r) => r.json());
           const v = ((j && j.data && j.data.trends && j.data.trends.posts) || []).map((x) => x.val || 0);
           const p30 = v.reduce((a, b) => a + b, 0), p7 = v.slice(-7).reduce((a, b) => a + b, 0);
-          if (p30 >= cfg.minPosts) { out.push({ handle: c.unique_id, creatorId: String(c.creator_id), name: c.nickname || '', followers: c.follower_count || 0, city: c.resident_l1_city_name || '', views30: c.has_service_poi_item_views_last_30days || 0, posts30: p30, posts7: p7, pending: c.leads_status === 1 }); P.found = out.length; }
+          const gv = c.has_service_poi_item_views_last_30days || 0;
+          if (p30 >= cfg.minPosts && (!cfg.minAvg || (p30 && gv / p30 >= cfg.minAvg))) { out.push({ handle: c.unique_id, creatorId: String(c.creator_id), name: c.nickname || '', followers: c.follower_count || 0, city: c.resident_l1_city_name || '', views30: c.has_service_poi_item_views_last_30days || 0, posts30: p30, posts7: p7, pending: c.leads_status === 1 }); P.found = out.length; }
         } catch (e) { /* skip this creator */ }
         P.done++;
       }
