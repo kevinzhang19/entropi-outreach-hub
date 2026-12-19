@@ -2,6 +2,7 @@
 const KEY='entropi.outreach.hub.v1';
 const CH={invite:'TikTok GO invite',dm:'TikTok DM',email:'Email',rednote:'RedNote',whatsapp:'WhatsApp'};
 const DEF={creators:{},log:[],stopped:false,
+ scout:{minPosts:60,days:30,country:'US',needEmail:true,include:'travel, hotel, resort, theme park, disney, universal, national park, beach, things to do',exclude:'studio, agency, promo, gossip, fan page, comedy, quotes',sources:[{name:'TikTok GO Partner Center marketplace',platform:'tiktok-go',url:'https://partner.tiktok-go.us/creator-manage/creator-marketplace?sorting_rule=3',notes:'Unbound creators with TikTok GO. Sort by 30-day POI views.'},{name:'TikTok POI sweep',platform:'tiktok',url:'https://www.tiktok.com/',notes:'Creators posting at your POIs, including ones bound elsewhere.'}],queries:''},
  settings:{contact:'',partnerUrl:'https://partner.tiktok-go.us/creator-manage/creator-list',caps:{invite:30,dm:15,email:15,rednote:15,whatsapp:15},gapMin:8,inviteDays:7},
  templates:{
   email:{subject:'{posts30} TikTok GO posts last month. Nice work',body:'Hey, Kevin from ENTROPI here.\n\nYou posted {posts30} TikTok GO videos last month. That\'s real consistency, and your content stands out.\n\nWe\'re ENTROPI, a TikTok GO agency. We connect creators with hotels and local spots, so your visits turn into paid content.\n\nWe\'ll arrange a free stay for you to start, and if it works out well, you can expect monthly free stays after that. Our collab packages also pay cash rewards and hotel stays as your sales grow.\n\nReply "I WANT IN" and I\'ll send your ENTROPI agency invite.{contact}\n\nBest regards,\nKevin\nENTROPI'},
@@ -31,12 +32,13 @@ function blocked(c,ch){ // guardrails
 function addLog(handle,channel,result,note,text){S.log.push({ts:new Date().toISOString(),handle,channel,result,note:note||'',text:text||''});save();render()}
 // ---------- list ----------
 function shown(){const q=$('#q').value.toLowerCase(),st=$('#fstat').value,mn=+$('#fmin').value||0,em=$('#femail').checked;
- return Object.values(S.creators).filter(c=>(!q||(c.handle+' '+(c.name||'')+' '+(c.bio||'')+' '+(c.email||'')).toLowerCase().includes(q))&&(!st||status(c)===st)&&(+c.posts30||0)>=mn&&(!em||c.email)&&(['all','campaign','log','templates','settings'].includes(view)||touches(c.handle,view).length||true)).sort((a,b)=>(+b.posts30||0)-(+a.posts30||0))}
+ return Object.values(S.creators).filter(c=>(!q||(c.handle+' '+(c.name||'')+' '+(c.bio||'')+' '+(c.email||'')).toLowerCase().includes(q))&&(!st||status(c)===st)&&(+c.posts30||0)>=mn&&(!em||c.email)&&(['all','campaign','log','templates','settings','sources'].includes(view)||touches(c.handle,view).length||true)).sort((a,b)=>(+b.posts30||0)-(+a.posts30||0))}
 function renderList(){const rows=shown();$('#rows').innerHTML=rows.slice(0,400).map(c=>{const s=status(c),cls={new:'',contacted:'warn',replied:'ok',bound:'ok',skip:'bad'}[s];
  return `<div class="row ${sel===c.handle?'sel':''}" data-h="${esc(c.handle)}"><input type="checkbox" class="ck" ${checked.has(c.handle)?'checked':''}><div class="av">${esc(c.handle[0]||'?').toUpperCase()}</div><div class="rm"><div class="rn">@${esc(c.handle)}</div><div class="rs">${esc(c.posts30||'?')} posts/30d · ${esc(c.email||'no email')}</div></div><span class="pill ${cls}">${s}</span></div>`}).join('')||'<div class="rs" style="padding:20px">No creators yet. Open Settings & data to import your CSVs.</div>';
  $('#caps').textContent='Today\n'+Object.keys(CH).map(k=>CH[k]+': '+sentToday(k)+'/'+S.settings.caps[k]).join('\n')+(S.stopped?'\n⛔ STOPPED':'')}
 // ---------- detail ----------
 function renderDetail(){const d=$('#detail');
+ if(view==='sources')return d.innerHTML=sourcesHtml();
  if(view==='campaign')return d.innerHTML=campaignHtml();
  if(view==='log')return d.innerHTML=logHtml();
  if(view==='templates')return d.innerHTML=templatesHtml();
@@ -61,6 +63,21 @@ function doOpen(c,ch){const m=$('#msg')?.value||'';navigator.clipboard?.writeTex
   dm:()=>'https://www.tiktok.com/@'+encodeURIComponent(c.handle),invite:()=>S.settings.partnerUrl,
   rednote:()=>'https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent(c.handle),
   whatsapp:()=>c.phone?'https://wa.me/'+c.phone.replace(/\D/g,'')+'?text='+encodeURIComponent(m):'https://web.whatsapp.com/'}[ch]();window.open(u,'_blank','noopener')}
+
+function meetsBar(c){const s=S.scout;return (+c.posts30||0)>=s.minPosts&&(!s.needEmail||c.email)&&!kw(c,s.exclude)}
+function kw(c,list){const t=((c.bio||'')+' '+(c.handle||'')+' '+(c.name||'')).toLowerCase();return list.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean).some(k=>t.includes(k))}
+function sourcesHtml(){const s=S.scout,all=Object.values(S.creators),fresh=all.filter(c=>status(c)==='new'),pass=fresh.filter(meetsBar),trav=pass.filter(c=>kw(c,s.include));
+ return `<h2>Creator search</h2><p class="mut">Tell the hub who to look for and where. Scouting itself runs in the Chrome extension (coming in phase 2), which reads these settings. Until then these rules filter the creators you import.</p>
+ <div class="card"><b>Scouting bar</b><div class="flex"><label>Min GO posts <input type="number" id="sc_min" value="${s.minPosts}" style="width:70px"></label><label>in last days <input type="number" id="sc_days" value="${s.days}" style="width:60px"></label><label>Country <input id="sc_cty" value="${esc(s.country)}" style="width:60px"></label><label><input type="checkbox" id="sc_em" ${s.needEmail?'checked':''}> public email required</label></div>
+ <p><label>Include keywords (comma separated; match bio, name or handle)<input id="sc_inc" style="width:100%" value="${esc(s.include)}"></label></p>
+ <p><label>Exclude keywords<input id="sc_exc" style="width:100%" value="${esc(s.exclude)}"></label></p><button class="btn" id="sc_save">Save</button></div>
+ <div class="card"><b>Preview on your imported creators</b><p class="mut">${all.length} imported · ${fresh.length} not yet contacted · <b>${pass.length}</b> pass the bar · <b>${trav.length}</b> also match include keywords</p>
+ <div class="flex"><button class="btn sec" id="sc_apply">Select the ${trav.length} matches</button></div></div>
+ <div class="card"><b>Sources</b><p class="mut">Pages the scout reads: marketplaces, hashtag or place searches, lists, other platforms.</p>
+ ${s.sources.map((x,i)=>`<div class="msg out"><b>${esc(x.name)}</b> <span class="pill">${esc(x.platform)}</span><br><a href="${esc(x.url)}" target="_blank" rel="noopener" class="mut">${esc(x.url)}</a><div class="mut">${esc(x.notes)}</div><button class="btn sec" data-rmsrc="${i}">Remove</button></div>`).join('')||'<span class="mut">none yet</span>'}
+ <p class="flex"><input id="ns_name" placeholder="Name" style="width:150px"><input id="ns_plat" placeholder="Platform (rednote, tiktok…)" style="width:170px"><input id="ns_url" placeholder="https://…" style="flex:1"></p><p><input id="ns_notes" placeholder="What to look for here" style="width:100%"></p><button class="btn" id="ns_add">Add source</button></div>
+ <div class="card"><b>Extra search terms and notes</b><p class="mut">Keywords, hashtags, places, or a pasted list of handles to check. Stored locally; the extension will read it.</p><textarea id="sc_q" placeholder="e.g. #nyctravel, #hotelreview, Disney World, Orlando">${esc(s.queries)}</textarea><button class="btn sec" id="sc_qsave">Save notes</button></div>
+ <div class="card"><b>Run scout</b><p class="mut">Needs the Chrome extension, which signs in as you on Partner Center and TikTok. Not installed yet.</p><button class="btn" disabled>Run scout (extension required)</button></div>`}
 // ---------- campaign ----------
 function campaignHtml(){const ch=S.camCh||'email',ids=[...checked];
  const ok=ids.map(h=>S.creators[h]).filter(Boolean),elig=ok.filter(c=>!blocked(c,ch));
@@ -93,6 +110,11 @@ function bindExtra(){const d=$('#detail');
   $('#cnext')&&($('#cnext').onclick=()=>{const keep=$('#msg');window.__m=cm.value;navigator.clipboard?.writeText(cm.value).catch(()=>{});const cs=$('#csubj')?.value||'';const u=ch==='email'?'https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(c.email)+'&su='+encodeURIComponent(cs)+'&body='+encodeURIComponent(cm.value):ch==='dm'?'https://www.tiktok.com/@'+c.handle:ch==='invite'?S.settings.partnerUrl:ch==='rednote'?'https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent(c.handle):'https://web.whatsapp.com/';window.open(u,'_blank','noopener')});
   $('#cmark').onclick=()=>{addLog(c.handle,ch,'sent','campaign',cm.value);lastSend=Date.now();checked.delete(c.handle);render()};
   $('#cskip').onclick=()=>{checked.delete(c.handle);render()}}
+ $('#sc_save')&&($('#sc_save').onclick=()=>{const s=S.scout;s.minPosts=+$('#sc_min').value;s.days=+$('#sc_days').value;s.country=$('#sc_cty').value;s.needEmail=$('#sc_em').checked;s.include=$('#sc_inc').value;s.exclude=$('#sc_exc').value;save();renderDetail();bindExtra()});
+ $('#sc_qsave')&&($('#sc_qsave').onclick=()=>{S.scout.queries=$('#sc_q').value;save()});
+ $('#sc_apply')&&($('#sc_apply').onclick=()=>{checked.clear();Object.values(S.creators).filter(c=>status(c)==='new'&&meetsBar(c)&&kw(c,S.scout.include)).forEach(c=>checked.add(c.handle));view='campaign';setNav();render()});
+ $('#ns_add')&&($('#ns_add').onclick=()=>{const n=$('#ns_name').value.trim(),u=$('#ns_url').value.trim();if(!n||!/^https?:\/\//.test(u))return alert('Give a name and an http(s) URL');S.scout.sources.push({name:n,platform:$('#ns_plat').value.trim()||'other',url:u,notes:$('#ns_notes').value});save();renderDetail();bindExtra()});
+ d.querySelectorAll('[data-rmsrc]').forEach(b=>b.onclick=()=>{S.scout.sources.splice(+b.dataset.rmsrc,1);save();renderDetail();bindExtra()});
  $('#stopall')&&($('#stopall').onclick=()=>{S.stopped=true;save();render()});
  $('#explog')&&($('#explog').onclick=()=>download('outreach-log-'+today()+'.csv',toCsv(S.log,['ts','handle','channel','result','note'])));
  d.querySelectorAll('[data-t]').forEach(el=>el.oninput=()=>{const[k,f]=el.dataset.t.split('.');S.templates[k][f]=el.value;save()});
@@ -109,5 +131,5 @@ function render(){renderList();renderDetail();bindExtra()}
 document.querySelectorAll('#channels button').forEach(b=>b.onclick=()=>{view=b.dataset.ch;setNav();render()});
 ['q','fstat','fmin','femail'].forEach(i=>$('#'+i).oninput=renderList);
 $('#selall').onchange=e=>{shown().forEach(c=>e.target.checked?checked.add(c.handle):checked.delete(c.handle));render()};
-$('#rows').onclick=e=>{const r=e.target.closest('.row');if(!r)return;const h=r.dataset.h;if(e.target.classList.contains('ck')){e.target.checked?checked.add(h):checked.delete(h);if(view==='campaign')renderDetail(),bindExtra();return}sel=h;if(['campaign','log','templates','settings'].includes(view)){view='all';setNav()}render()};
+$('#rows').onclick=e=>{const r=e.target.closest('.row');if(!r)return;const h=r.dataset.h;if(e.target.classList.contains('ck')){e.target.checked?checked.add(h):checked.delete(h);if(view==='campaign')renderDetail(),bindExtra();return}sel=h;if(['campaign','log','templates','settings','sources'].includes(view)){view='all';setNav()}render()};
 render();
