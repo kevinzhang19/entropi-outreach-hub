@@ -4,7 +4,7 @@
 #channels{background:var(--p1);border-right:1px solid var(--line);padding:14px 10px;overflow:auto;display:flex;flex-direction:column;gap:2px}
 .brand{font-weight:700;font-size:16px;margin:0 6px 12px}.brand span{color:var(--acc)}
 .group{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin:12px 6px 4px}
-#channels button{background:none;border:0;color:var(--mut);text-align:left;padding:7px 10px;border-radius:6px;cursor:pointer;font:inherit}
+#channels button{white-space:nowrap;background:none;border:0;color:var(--mut);text-align:left;padding:7px 10px;border-radius:6px;cursor:pointer;font:inherit}
 #channels button:hover{background:var(--p2);color:var(--tx)}#channels button.active{background:var(--acc);color:#fff}
 .foot{margin-top:auto;color:var(--mut);font-size:12px;padding:8px 6px;white-space:pre-line}
 #list{border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:0}
