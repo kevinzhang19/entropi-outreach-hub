@@ -23,11 +23,14 @@ async function scoutPartner(cfg) {
       window.__mkhook = 1;
     }
     P.stage = 'reading marketplace';
-    for (let i = 0; i < 4 && !window.__mk.length; i++) {
-      [...document.querySelectorAll('li')].find((x) => x.innerText.trim() === '2')?.click();
+    const fromPerf = () => { const e = performance.getEntriesByType('resource').filter((x) => /search_creator/.test(x.name)); return e.length ? e[e.length - 1].name : ''; };
+    for (let i = 0; i < 4 && !window.__mk.length && !fromPerf(); i++) {
+      // click a page number that is not the current one, to make the page issue a search request
+      const lis = [...document.querySelectorAll('li')].filter((x) => /^\d+$/.test(x.innerText.trim()) && !/active|selected|current/.test(x.className) && x.getAttribute('aria-current') !== 'true');
+      (lis[i] || lis[0])?.click();
       await sleep(2500);
     }
-    const url = window.__mk[0] && window.__mk[0].u;
+    const url = (window.__mk[0] && window.__mk[0].u) || fromPerf();
     if (!url) return { error: 'Could not capture the marketplace request. Reload the marketplace page and try again.' };
     // 2. scan marketplace pages
     const known = new Set((cfg.known || []).map((h) => String(h).toLowerCase()));
