@@ -1,9 +1,10 @@
 'use strict';
 const KEY='entropi.outreach.hub.v1';
 const CH={invite:'TikTok GO invite',dm:'TikTok DM',email:'Email',rednote:'RedNote',whatsapp:'WhatsApp'};
+const CHX=Object.assign({search:'Scouted',note:'Note'},CH);
 const DEF={creators:{},log:[],stopped:false,
  scout:{agencyId:'',minViews:5000,minPosts:60,days:30,country:'US',needEmail:true,include:'travel, hotel, resort, theme park, disney, universal, national park, beach, things to do',exclude:'studio, agency, promo, gossip, fan page, comedy, quotes',sources:[{name:'TikTok GO Partner Center marketplace',platform:'tiktok-go',url:'https://partner.tiktok-go.us/creator-manage/creator-marketplace?sorting_rule=3',notes:'Unbound creators with TikTok GO. Sort by 30-day POI views.'},{name:'TikTok POI sweep',platform:'tiktok',url:'https://www.tiktok.com/',notes:'Creators posting at your POIs, including ones bound elsewhere.'}],queries:''},
- settings:{contact:'',partnerUrl:'https://partner.tiktok-go.us/creator-manage/creator-list',caps:{invite:30,dm:15,email:15,rednote:15,whatsapp:15},gapMin:8,inviteDays:7},
+ settings:{contact:'',partnerUrl:'https://partner.tiktok-go.us/creator-manage/creator-list',caps:{invite:30,dm:15,email:15,rednote:15,whatsapp:15},gapMin:8,inviteDays:7,followDays:3},
  templates:{
   email:{subject:'{posts30} TikTok GO posts last month. Nice work',body:'Hey, Kevin from ENTROPI here.\n\nYou posted {posts30} TikTok GO videos last month. That\'s real consistency, and your content stands out.\n\nWe\'re ENTROPI, a TikTok GO agency. We connect creators with hotels and local spots, so your visits turn into paid content.\n\nWe\'ll arrange a free stay for you to start, and if it works out well, you can expect monthly free stays after that. Our collab packages also pay cash rewards and hotel stays as your sales grow.\n\nReply "I WANT IN" and I\'ll send your ENTROPI agency invite.{contact}\n\nBest regards,\nKevin\nENTROPI'},
   dm:{body:'Hi {name}, Kevin from ENTROPI here, a TikTok GO agency. Loved your recent hotel and attraction videos. Your agency invite is waiting in your TikTok inbox.{contact}'},
@@ -29,16 +30,26 @@ function blocked(c,ch){ // guardrails
  if(ch==='invite'){const d=S.settings.inviteDays*864e5,r=touches(c.handle,'invite').filter(l=>['sent','delivered'].includes(l.result)).pop();if(r&&Date.now()-new Date(r.ts)<d)return'Invited within the last '+S.settings.inviteDays+' days.'}
  if(touches(c.handle,ch).some(l=>l.result==='replied'))return'Already replied on this channel.';
  return''}
-function addLog(handle,channel,result,note,text){S.log.push({ts:new Date().toISOString(),handle,channel,result,note:note||'',text:text||''});save();render()}
+function setFollow(h,days){const c=S.creators[h];if(!c||c.flag==='bound'||c.flag==='skip')return;c.followUp={due:new Date(Date.now()+(days==null?S.settings.followDays:days)*864e5).toISOString().slice(0,10),note:''}}
+function addLog(handle,channel,result,note,text){S.log.push({ts:new Date().toISOString(),handle,channel,result,note:note||'',text:text||''});const c=S.creators[handle];
+ if(['sent','delivered'].includes(result))setFollow(handle);else if(result==='replied'&&c)delete c.followUp;save();render()}
+function backfillFollow(){let n=0;Object.values(S.creators).forEach(c=>{if(c.followUp||c.flag==='bound'||c.flag==='skip')return;const t=touches(c.handle);if(t.some(l=>l.result==='replied'))return;const last=t.filter(l=>['sent','delivered'].includes(l.result)).map(l=>l.ts).sort().pop();if(!last)return;c.followUp={due:new Date(new Date(last).getTime()+S.settings.followDays*864e5).toISOString().slice(0,10),note:''};n++});save();return n}
+function dueList(){const t=today();return Object.values(S.creators).filter(c=>c.followUp&&c.flag!=='skip'&&c.flag!=='bound').sort((a,b)=>a.followUp.due.localeCompare(b.followUp.due)).map(c=>({c,due:c.followUp.due<=t}))}
+function followupsHtml(){const L=dueList(),due=L.filter(x=>x.due),later=L.filter(x=>!x.due),row=x=>{const c=x.c,t=touches(c.handle).filter(l=>l.channel!=='search').sort((a,b)=>a.ts.localeCompare(b.ts)),l=t[t.length-1];return `<div class="msg out"><b>@${esc(c.handle)}</b> <span class="pill ${x.due?'warn':''}">${esc(c.followUp.due)}</span> <span class="mut">${l?esc((CHX[l.channel]||l.channel)+' · '+l.result+' · '+l.ts.slice(0,10)):'no touch yet'}${c.followUp.note?' · '+esc(c.followUp.note):''}</span><div class="flex"><button class="btn sec" data-fu-open="${esc(c.handle)}">Open</button><button class="btn sec" data-fu-snz="${esc(c.handle)}">+${S.settings.followDays} days</button><button class="btn sec" data-fu-done="${esc(c.handle)}">Done</button></div></div>`};
+ return `<h2>Follow-ups</h2><p class="mut">Creators you contacted who have not replied. A follow-up is set automatically ${S.settings.followDays} days after each send (change it in Settings), and cleared when you log a reply.</p>
+ <div class="flex"><button class="btn sec" id="fu_rebuild">Rebuild from history</button><span class="mut">${due.length} due · ${later.length} later</span></div>
+ <div class="card"><b>Due now</b>${due.slice(0,150).map(row).join('')||'<p class="mut">Nothing due.</p>'}${due.length>150?'<p class="mut">Showing the 150 oldest of '+due.length+'.</p>':''}</div>
+ <div class="card"><b>Later</b>${later.slice(0,60).map(row).join('')||'<p class="mut">none</p>'}</div>`}
 // ---------- list ----------
 function shown(){const q=$('#q').value.toLowerCase(),st=$('#fstat').value,mn=+$('#fmin').value||0,em=$('#femail').checked;
- return Object.values(S.creators).filter(c=>(!q||(c.handle+' '+(c.name||'')+' '+(c.bio||'')+' '+(c.email||'')).toLowerCase().includes(q))&&(!st||status(c)===st)&&(+c.posts30||0)>=mn&&(!em||c.email)&&(['all','campaign','log','templates','settings','sources'].includes(view)||touches(c.handle,view).length||true)).sort((a,b)=>(+b.posts30||0)-(+a.posts30||0))}
+ return Object.values(S.creators).filter(c=>(!q||(c.handle+' '+(c.name||'')+' '+(c.bio||'')+' '+(c.email||'')).toLowerCase().includes(q))&&(!st||status(c)===st)&&(+c.posts30||0)>=mn&&(!em||c.email)&&(['all','campaign','log','templates','settings','sources','followups'].includes(view)||touches(c.handle,view).length||true)).sort((a,b)=>(+b.posts30||0)-(+a.posts30||0))}
 function renderList(){const rows=shown();$('#rows').innerHTML=rows.slice(0,400).map(c=>{const s=status(c),cls={new:'',contacted:'warn',replied:'ok',bound:'ok',skip:'bad'}[s];
  return `<div class="row ${sel===c.handle?'sel':''}" data-h="${esc(c.handle)}"><input type="checkbox" class="ck" ${checked.has(c.handle)?'checked':''}><div class="av">${esc(c.handle[0]||'?').toUpperCase()}</div><div class="rm"><div class="rn">@${esc(c.handle)}</div><div class="rs">${esc(c.posts30||'?')} posts/30d · ${esc(c.email||'no email')}</div></div><span class="pill ${cls}">${s}</span></div>`}).join('')||'<div class="rs" style="padding:20px">No creators yet. Open Settings & data to import your CSVs.</div>';
  $('#caps').textContent='Today\n'+Object.keys(CH).map(k=>CH[k]+': '+sentToday(k)+'/'+S.settings.caps[k]).join('\n')+(S.stopped?'\n⛔ STOPPED':'')}
 // ---------- detail ----------
 function renderDetail(){const d=$('#detail');
  if(view==='sources')return d.innerHTML=sourcesHtml();
+ if(view==='followups')return d.innerHTML=followupsHtml();
  if(view==='campaign')return d.innerHTML=campaignHtml();
  if(view==='log')return d.innerHTML=logHtml();
  if(view==='templates')return d.innerHTML=templatesHtml();
@@ -52,12 +63,22 @@ function renderDetail(){const d=$('#detail');
  ${ch==='email'?`<p><input id="subj" style="width:100%" value="${esc(subj)}"></p>`:''}
  <textarea id="msg">${esc(text)}</textarea><div class="flex" style="margin-top:8px"><button class="btn" id="open" ${b?'disabled':''}>Open ${CH[ch]} & copy text</button><button class="btn sec" id="mark" ${b?'disabled':''}>Mark sent</button><button class="btn sec" id="failed">Mark failed</button><button class="btn sec" id="replied">Mark replied</button></div>
  <p class="mut" style="font-size:12px">Sending happens in your own logged-in tab. This hub opens the right place and logs what you confirm.</p></div>
- <div class="card"><b>Thread</b>${touches(c.handle).map(l=>`<div class="msg out"><div class="mut" style="font-size:11px">${esc(l.ts.slice(0,16).replace('T',' '))} · ${esc(CH[l.channel]||l.channel)} · ${esc(l.result)}</div>${esc(l.text||l.note)}</div>`).join('')||'<span class="mut"> nothing yet</span>'}</div>
+ <div class="card"><b>History</b>${histSummary(c)}${touches(c.handle).slice().sort((a,b)=>a.ts.localeCompare(b.ts)).map(l=>`<div class="msg ${l.result==='replied'?'in':'out'}"><div class="mut" style="font-size:11px">${esc(l.ts.slice(0,16).replace('T',' '))} · ${esc(CHX[l.channel]||l.channel)} · ${esc(l.result)}</div>${esc(l.text||l.note)}</div>`).join('')||'<span class="mut"> nothing yet</span>'}</div>
+ <div class="card"><b>Log a reply, note or follow-up</b>
+ <p class="flex"><input id="hreply" placeholder="What they said (logs a reply on ${esc(CHX[ch])})" style="flex:1"><button class="btn" id="logreply">Log reply</button></p>
+ <p class="flex"><input id="hnote" placeholder="Private note about this creator" style="flex:1"><button class="btn sec" id="addnote">Add note</button></p>
+ <p class="flex"><label>Follow up on <input type="date" id="fdue" value="${esc(c.followUp?c.followUp.due:'')}"></label><input id="fnote" placeholder="Follow-up note" value="${esc(c.followUp?c.followUp.note:'')}" style="flex:1"><button class="btn sec" id="fsave">Set</button><button class="btn sec" id="fclr">Clear</button></p></div>
  <div class="flex"><button class="btn sec" id="fbound">Flag bound</button><button class="btn sec" id="fskip">Flag do-not-contact</button><button class="btn sec" id="fclear">Clear flag</button></div>`;
  d.querySelectorAll('[data-ch2]').forEach(b=>b.onclick=()=>{view=b.dataset.ch2;setNav();renderDetail()});
  $('#open').onclick=()=>doOpen(c,ch);$('#mark').onclick=()=>{addLog(c.handle,ch,'sent','',$('#msg').value);lastSend=Date.now()};
  $('#failed').onclick=()=>addLog(c.handle,ch,'failed','');$('#replied').onclick=()=>addLog(c.handle,ch,'replied','');
+ $('#logreply').onclick=()=>{const v=$('#hreply').value.trim();addLog(c.handle,ch,'replied','',v)};
+ $('#addnote').onclick=()=>{const v=$('#hnote').value.trim();if(v)addLog(c.handle,'note','note',v)};
+ $('#fsave').onclick=()=>{const v=$('#fdue').value;if(!v)return;c.followUp={due:v,note:$('#fnote').value};save();render()};
+ $('#fclr').onclick=()=>{delete c.followUp;save();render()};
  $('#fbound').onclick=()=>{c.flag='bound';save();render()};$('#fskip').onclick=()=>{c.flag='skip';save();render()};$('#fclear').onclick=()=>{delete c.flag;save();render()}}
+function histSummary(c){const t=touches(c.handle),f=t.filter(l=>l.channel==='search').map(l=>l.ts).sort()[0]||(c.scouted?c.scouted:''),out=t.filter(l=>l.channel!=='search'&&l.channel!=='note'&&['sent','delivered'].includes(l.result)),rep=t.filter(l=>l.result==='replied').map(l=>l.ts).sort().pop();
+ return `<p class="mut">First found: ${esc(f?String(f).slice(0,10):'not recorded')} · Sent: ${out.length} · Replied: ${rep?esc(rep.slice(0,10)):'no'} · Follow-up: ${c.followUp?esc(c.followUp.due):'none'}</p>`}
 function doOpen(c,ch){const m=$('#msg')?.value||'';navigator.clipboard?.writeText(m).catch(()=>{});
  const u={email:()=>'https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(c.email)+'&su='+encodeURIComponent($('#subj')?.value||'')+'&body='+encodeURIComponent(m),
   dm:()=>'https://www.tiktok.com/@'+encodeURIComponent(c.handle),invite:()=>S.settings.partnerUrl,
@@ -92,17 +113,17 @@ function campaignHtml(){const ch=S.camCh||'email',ids=[...checked];
  ${elig[0]?(()=>{const c=elig[0],tt=S.templates[ch];return `<div class="card"><b>Next: @${esc(c.handle)}</b> (${elig.length} left)${ch==='email'?`<p><input id="csubj" style="width:100%" value="${esc(fill(tt.subject,c))}"></p>`:''}<textarea id="cmsg">${esc(fill(tt.body,c))}</textarea><div class="flex" style="margin-top:8px"><button class="btn" id="cnext" ${gap>0?'disabled':''}>${gap>0?'Wait '+Math.ceil(gap/60)+' min':'Open & copy'}</button><button class="btn sec" id="cmark">Mark sent, next</button><button class="btn sec" id="cskip">Skip</button></div></div>`})():'<div class="card mut">Nothing eligible. Select creators in the list.</div>'}
  <button class="btn bad" id="stopall">⛔ Guideline notice hit: stop all sending</button>`}
 // ---------- log / templates / settings ----------
-function logHtml(){const rows=[...S.log].reverse().slice(0,500);return `<h2>Touch log</h2><div class="flex"><button class="btn sec" id="explog">Export CSV</button><span class="mut">${S.log.length} touches</span></div><div class="card"><table><tr><th>When</th><th>Creator</th><th>Channel</th><th>Result</th><th>Note</th></tr>${rows.map(l=>`<tr><td>${esc(l.ts.slice(0,16).replace('T',' '))}</td><td>@${esc(l.handle)}</td><td>${esc(CH[l.channel]||l.channel)}</td><td>${esc(l.result)}</td><td>${esc(l.note)}</td></tr>`).join('')}</table></div>`}
+function logHtml(){const rows=[...S.log].reverse().slice(0,500);return `<h2>Touch log</h2><div class="flex"><button class="btn sec" id="explog">Export CSV</button><span class="mut">${S.log.length} touches</span></div><div class="card"><table><tr><th>When</th><th>Creator</th><th>Channel</th><th>Result</th><th>Note</th></tr>${rows.map(l=>`<tr><td>${esc(l.ts.slice(0,16).replace('T',' '))}</td><td>@${esc(l.handle)}</td><td>${esc(CHX[l.channel]||l.channel)}</td><td>${esc(l.result)}</td><td>${esc(l.note)}</td></tr>`).join('')}</table></div>`}
 function templatesHtml(){return `<h2>Templates</h2><p class="mut">Variables: {handle} {name} {posts30} {contact}. Vary DM wording: near-identical DMs get flagged.</p>`+Object.keys(CH).map(k=>`<div class="card"><b>${CH[k]}</b>${k==='email'?`<p><input data-t="${k}.subject" style="width:100%" value="${esc(S.templates[k].subject)}"></p>`:''}<textarea data-t="${k}.body">${esc(S.templates[k].body)}</textarea></div>`).join('')}
 function settingsHtml(){const s=S.settings;return `<h2>Settings & data</h2>
  <div class="card"><b>Import creators CSV</b><p class="mut">Columns: handle, email, posts_30d (or go_posts_30d), bio, name, phone. Extra columns are ignored.</p><input type="file" id="impc" accept=".csv"></div>
  <div class="card"><b>Import outreach log CSV</b><p class="mut">Your existing outreach-log.csv (date,handle,...,outreach_method,...,result,note).</p><input type="file" id="impl" accept=".csv"></div>
  <div class="card"><b>Contact line (added to messages)</b><p><input id="scontact" style="width:100%" value="${esc(s.contact)}" placeholder="e.g. Happy to chat on WhatsApp at +1 ..."></p><p class="mut">Stored only in this browser, never in the repo.</p>
  <b>Daily caps</b><div class="flex">${Object.keys(CH).map(k=>`<label>${CH[k]} <input type="number" class="cap" data-k="${k}" value="${s.caps[k]}" style="width:60px"></label>`).join('')}</div>
- <p><label>Minutes between sends <input type="number" id="sgap" value="${s.gapMin}" style="width:60px"></label> <label>Days between invites <input type="number" id="sinv" value="${s.inviteDays}" style="width:60px"></label></p>
+ <p><label>Minutes between sends <input type="number" id="sgap" value="${s.gapMin}" style="width:60px"></label> <label>Days between invites <input type="number" id="sinv" value="${s.inviteDays}" style="width:60px"></label> <label>Follow up after (days) <input type="number" id="sfol" value="${s.followDays}" style="width:60px"></label></p>
  <p><label>Partner Center URL <input id="spu" style="width:100%" value="${esc(s.partnerUrl)}"></label></p><button class="btn" id="ssave">Save</button></div>
  <div class="card"><b>Sending is ${S.stopped?'STOPPED':'enabled'}</b> <button class="btn sec" id="stoggle">${S.stopped?'Re-enable':'Stop all'}</button></div>
- <div class="card"><b>Data</b><p class="mut">Everything lives in this browser's storage. Export before clearing it.</p><div class="flex"><button class="btn sec" id="expall">Export backup JSON</button><button class="btn sec" id="impall">Import backup JSON</button><input type="file" id="impallf" accept=".json" hidden><button class="btn bad" id="wipe">Erase all</button></div></div>`}
+ <div class="card"><b>Data</b><p class="mut">Everything lives in this browser's storage (about ${Math.round(JSON.stringify(S).length/1024)} KB used of roughly 5,000 KB). Creator history never goes to GitHub. Export a backup regularly, and before clearing browser data.</p><div class="flex"><button class="btn sec" id="expall">Export backup JSON</button><button class="btn sec" id="impall">Import backup JSON</button><input type="file" id="impallf" accept=".json" hidden><button class="btn bad" id="wipe">Erase all</button></div></div>`}
 function csv(t){const rows=[];let r=[],f='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];if(q){if(ch=='"'){if(t[i+1]=='"'){f+='"';i++}else q=false}else f+=ch}else if(ch=='"')q=true;else if(ch==','){r.push(f);f=''}else if(ch=='\n'||ch=='\r'){if(ch=='\r'&&t[i+1]=='\n')i++;r.push(f);f='';if(r.length>1||r[0]!=='')rows.push(r);r=[]}else f+=ch}if(f||r.length){r.push(f);rows.push(r)}
  const h=rows.shift().map(x=>x.trim().toLowerCase());return rows.map(r=>Object.fromEntries(h.map((k,i)=>[k,(r[i]||'').trim()])))}
 function download(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text]));a.download=name;a.click()}
@@ -123,12 +144,16 @@ function bindExtra(){const d=$('#detail');
  $('#sc_apply')&&($('#sc_apply').onclick=()=>{checked.clear();Object.values(S.creators).filter(c=>status(c)==='new'&&meetsBar(c)&&kw(c,S.scout.include)).forEach(c=>checked.add(c.handle));view='campaign';setNav();render()});
  $('#ns_add')&&($('#ns_add').onclick=()=>{const n=$('#ns_name').value.trim(),u=$('#ns_url').value.trim();if(!n||!/^https?:\/\//.test(u))return alert('Give a name and an http(s) URL');S.scout.sources.push({name:n,platform:$('#ns_plat').value.trim()||'other',url:u,notes:$('#ns_notes').value});save();renderDetail();bindExtra()});
  d.querySelectorAll('[data-rmsrc]').forEach(b=>b.onclick=()=>{S.scout.sources.splice(+b.dataset.rmsrc,1);save();renderDetail();bindExtra()});
+ $('#fu_rebuild')&&($('#fu_rebuild').onclick=()=>{alert('Set '+backfillFollow()+' follow-ups from your history');render()});
+ d.querySelectorAll('[data-fu-open]').forEach(b=>b.onclick=()=>{sel=b.dataset.fuOpen;view='dm';setNav();render()});
+ d.querySelectorAll('[data-fu-snz]').forEach(b=>b.onclick=()=>{setFollow(b.dataset.fuSnz);save();render()});
+ d.querySelectorAll('[data-fu-done]').forEach(b=>b.onclick=()=>{delete S.creators[b.dataset.fuDone].followUp;save();render()});
  $('#stopall')&&($('#stopall').onclick=()=>{S.stopped=true;save();render()});
  $('#explog')&&($('#explog').onclick=()=>download('outreach-log-'+today()+'.csv',toCsv(S.log,['ts','handle','channel','result','note'])));
  d.querySelectorAll('[data-t]').forEach(el=>el.oninput=()=>{const[k,f]=el.dataset.t.split('.');S.templates[k][f]=el.value;save()});
  $('#impc')&&($('#impc').onchange=async e=>{const rows=csv(await e.target.files[0].text());let n=0;rows.forEach(r=>{const h=(r.handle||r.tiktok_handle||'').replace(/^@/,'');if(!h)return;const c=S.creators[h]||(S.creators[h]={handle:h});c.email=r.email||c.email||'';c.posts30=r.posts_30d||r.go_posts_30d||r.posts30||c.posts30||'';c.posts7=r.go_posts_7d||c.posts7||'';c.bio=r.bio||c.bio||'';c.name=r.name||c.name||'';c.phone=r.phone||c.phone||'';n++});save();alert('Imported '+n+' creators');render()});
- $('#impl')&&($('#impl').onchange=async e=>{const rows=csv(await e.target.files[0].text());let n=0;rows.forEach(r=>{const h=(r.handle||'').split(' ')[0].replace(/^@/,'');if(!h)return;const m=(r.outreach_method||'').replace(/\(.*/,'');const ch=M[m];if(!S.creators[h])S.creators[h]={handle:h,email:r.contact_address&&r.contact_address.includes('@')?r.contact_address:''};if(!ch&&r.result==='skipped'){S.creators[h].flag='skip';return}if(!ch)return;S.log.push({ts:(r.date||today())+'T12:00:00.000Z',handle:h,channel:ch,result:r.result||'sent',note:r.note||'',text:''});n++});save();alert('Imported '+n+' touches');render()});
- $('#ssave')&&($('#ssave').onclick=()=>{const s=S.settings;s.contact=$('#scontact').value;s.gapMin=+$('#sgap').value;s.inviteDays=+$('#sinv').value;s.partnerUrl=$('#spu').value;d.querySelectorAll('.cap').forEach(i=>s.caps[i.dataset.k]=+i.value);save();render()});
+ $('#impl')&&($('#impl').onchange=async e=>{const rows=csv(await e.target.files[0].text());let n=0;rows.forEach(r=>{const h=(r.handle||'').split(' ')[0].replace(/^@/,'');if(!h)return;const m=(r.outreach_method||'').replace(/\(.*/,'');const ch=M[m];if(!S.creators[h])S.creators[h]={handle:h,email:r.contact_address&&r.contact_address.includes('@')?r.contact_address:''};if(!ch&&r.result==='skipped'){S.creators[h].flag='skip';return}if(!ch)return;S.log.push({ts:(r.date||today())+'T12:00:00.000Z',handle:h,channel:ch,result:r.result||'sent',note:r.note||'',text:''});n++});const fu=backfillFollow();save();alert('Imported '+n+' touches, '+fu+' follow-ups set');render()});
+ $('#ssave')&&($('#ssave').onclick=()=>{const s=S.settings;s.contact=$('#scontact').value;s.gapMin=+$('#sgap').value;s.inviteDays=+$('#sinv').value;s.followDays=+$('#sfol').value||3;s.partnerUrl=$('#spu').value;d.querySelectorAll('.cap').forEach(i=>s.caps[i.dataset.k]=+i.value);save();render()});
  $('#stoggle')&&($('#stoggle').onclick=()=>{S.stopped=!S.stopped;save();render()});
  $('#expall')&&($('#expall').onclick=()=>download('outreach-hub-backup-'+today()+'.json',JSON.stringify(S)));
  $('#impall')&&($('#impall').onclick=()=>$('#impallf').click());
@@ -144,10 +169,11 @@ window.addEventListener('message',e=>{const m=e.data;if(e.source!==window||!m||m
  if(m.type==='error'){EXT.busy=false;EXT.sync();if(p)p.textContent='Error: '+m.message}
  if(m.type==='results'){EXT.busy=false;EXT.sync();let n=0;(m.creators||[]).forEach(c=>{const h=c.handle;if(!h)return;const x=S.creators[h]||(S.creators[h]={handle:h});
    x.name=c.name||x.name||'';x.email=c.email||x.email||'';x.posts30=String(c.posts30);x.posts7=String(c.posts7||'');x.bio=c.bio||x.bio||'';x.creatorId=c.creatorId;x.city=c.city||'';x.scouted=today();
-   if(c.elig===103)x.flag='bound';n++});save();if(p)p.textContent='Done. '+(m.note||'')+' Added '+n+' creators to the list.';render()}});
+   if(c.elig===103)x.flag='bound';
+   const dd=today();if(!S.log.some(l=>l.handle===h&&l.channel==='search'&&l.ts.slice(0,10)===dd))S.log.push({ts:new Date().toISOString(),handle:h,channel:'search',result:'found',note:'Scout: '+c.posts30+' GO posts/30d, '+(c.email?'public email':'no email')+', '+({1:'invitable',103:'bound elsewhere',109:'invite pending'}[c.elig]||'eligibility unknown'),text:''});n++});save();if(p)p.textContent='Done. '+(m.note||'')+' Added '+n+' creators to the list.';render()}});
 window.postMessage({src:'entropi-hub',type:'ping'},window.location.origin);
 function setNav(){document.querySelectorAll('#channels button').forEach(b=>b.classList.toggle('active',b.dataset.ch===view))}
-function render(){renderList();renderDetail();bindExtra()}
+function render(){renderList();renderDetail();bindExtra();const fb=document.querySelector('[data-ch=followups]');if(fb){const n=dueList().filter(x=>x.due).length;fb.textContent='Follow-ups'+(n?' ('+n+')':'')}}
 document.querySelectorAll('#channels button').forEach(b=>b.onclick=()=>{view=b.dataset.ch;setNav();render()});
 ['q','fstat','fmin','femail'].forEach(i=>$('#'+i).oninput=renderList);
 $('#selall').onchange=e=>{shown().forEach(c=>e.target.checked?checked.add(c.handle):checked.delete(c.handle));render()};
