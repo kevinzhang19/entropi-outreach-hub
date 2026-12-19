@@ -94,8 +94,8 @@ async function scoutBios(cfg, list) {
   const kws = (s) => String(s || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
   const inc = kws(cfg.include), exc = kws(cfg.exclude);
   const out = [];
-  for (const c of list) {
-    if (P.stop) break;
+  let qi = 0;
+  const bioWorker = async () => { while (qi < list.length && !P.stop) { const c = list[qi++];
     try {
       const t = await fetch('/@' + encodeURIComponent(c.handle), { credentials: 'include' }).then((r) => r.text());
       const mm = t.match(/<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/);
@@ -109,8 +109,9 @@ async function scoutBios(cfg, list) {
       if (r.email && !r.excluded) P.found++;
     } catch (e) { out.push({ ...c, bio: '', email: '', videos: 0, travel: false, excluded: false, bioError: true }); }
     P.done++;
-    await sleep(700);
-  }
+    await sleep(350);
+  } };
+  await Promise.all([1, 2, 3].map(bioWorker));
   return { list: out };
 }
 
@@ -118,14 +119,15 @@ async function scoutElig(cfg, handles) {
   const P = (window.__scout = { stage: 'checking invite eligibility', done: 0, total: handles.length, found: 0, stop: false });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const res = {};
-  for (const h of handles) {
-    if (P.stop) break;
+  let ei = 0;
+  const eligWorker = async () => { while (ei < handles.length && !P.stop) { const h = handles[ei++];
     try {
       const j = await fetch('/api/agency/v1/verify_creator_invitation_eligibility?operate_type=2&language=en&agency_id=' + encodeURIComponent(cfg.agencyId) + '&unique_id=' + encodeURIComponent(h), { credentials: 'include' }).then((r) => r.json());
       res[h] = j.result_type;
     } catch (e) { res[h] = 0; }
     P.done++;
-    await sleep(250);
-  }
+    await sleep(120);
+  } };
+  await Promise.all([1, 2, 3, 4].map(eligWorker));
   return { elig: res };
 }
