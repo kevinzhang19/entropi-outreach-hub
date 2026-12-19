@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ENTROPI Outreach Hub</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<div id="app">
+  <nav id="channels">
+    <div class="brand">ENTROPI <span>Outreach</span></div>
+    <div class="group">Channels</div>
+    <button data-ch="all" class="active"># all creators</button>
+    <button data-ch="invite"># tiktok-go-invite</button>
+    <button data-ch="dm"># tiktok-dm</button>
+    <button data-ch="email"># email</button>
+    <button data-ch="rednote"># rednote</button>
+    <button data-ch="whatsapp"># whatsapp</button>
+    <div class="group">Workspace</div>
+    <button data-ch="campaign">Campaign queue</button>
+    <button data-ch="log">Touch log</button>
+    <button data-ch="templates">Templates</button>
+    <button data-ch="settings">Settings & data</button>
+    <div class="foot" id="caps"></div>
+  </nav>
+  <section id="list">
+    <div class="bar"><input id="q" placeholder="Search handle, bio, email"><select id="fstat"><option value="">any status</option><option value="new">not contacted</option><option value="contacted">contacted</option><option value="replied">replied</option><option value="bound">bound</option><option value="skip">skip</option></select></div>
+    <div class="bar small"><label>min posts/30d <input id="fmin" type="number" value="0" min="0"></label><label><input id="femail" type="checkbox"> has email</label><label><input id="selall" type="checkbox"> select all shown</label></div>
+    <div id="rows"></div>
+  </section>
+  <main id="detail"></main>
+</div>
+<script src="app.js"></script>
+</body></html>

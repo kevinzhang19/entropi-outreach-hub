@@ -1,0 +1,113 @@
+'use strict';
+const KEY='entropi.outreach.hub.v1';
+const CH={invite:'TikTok GO invite',dm:'TikTok DM',email:'Email',rednote:'RedNote',whatsapp:'WhatsApp'};
+const DEF={creators:{},log:[],stopped:false,
+ settings:{contact:'',partnerUrl:'https://partner.tiktok-go.us/creator-manage/creator-list',caps:{invite:30,dm:15,email:15,rednote:15,whatsapp:15},gapMin:8,inviteDays:7},
+ templates:{
+  email:{subject:'{posts30} TikTok GO posts last month. Nice work',body:'Hey, Kevin from ENTROPI here.\n\nYou posted {posts30} TikTok GO videos last month. That\'s real consistency, and your content stands out.\n\nWe\'re ENTROPI, a TikTok GO agency. We connect creators with hotels and local spots, so your visits turn into paid content.\n\nWe\'ll arrange a free stay for you to start, and if it works out well, you can expect monthly free stays after that. Our collab packages also pay cash rewards and hotel stays as your sales grow.\n\nReply "I WANT IN" and I\'ll send your ENTROPI agency invite.{contact}\n\nBest regards,\nKevin\nENTROPI'},
+  dm:{body:'Hi {name}, Kevin from ENTROPI here, a TikTok GO agency. Loved your recent hotel and attraction videos. Your agency invite is waiting in your TikTok inbox.{contact}'},
+  invite:{body:'Partner Center agency invite (portal default message). Handle: {handle}'},
+  rednote:{body:'Hi {name}, Kevin from ENTROPI. We connect travel creators with hotels and local spots so your visits turn into paid content. Happy to share details.{contact}'},
+  whatsapp:{body:'Hi {name}, Kevin from ENTROPI. Following up on TikTok GO. Happy to walk you through how it works.{contact}'}}};
+let S=load(),view='all',sel=null,checked=new Set(),queue=[],lastSend=0;
+function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s)return merge(structuredClone(DEF),s)}catch(e){}return structuredClone(DEF)}
+function merge(a,b){for(const k in b){if(b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])&&a[k]&&typeof a[k]==='object')merge(a[k],b[k]);else a[k]=b[k]}return a}
+function save(){localStorage.setItem(KEY,JSON.stringify(S))}
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const today=()=>new Date().toISOString().slice(0,10);
+function touches(h,ch){return S.log.filter(l=>l.handle===h&&(!ch||l.channel===ch))}
+function status(c){if(c.flag==='bound')return'bound';if(c.flag==='skip')return'skip';const t=touches(c.handle);if(t.some(l=>l.result==='replied'))return'replied';if(t.some(l=>['sent','delivered'].includes(l.result)))return'contacted';return'new'}
+function sentToday(ch){return S.log.filter(l=>l.channel===ch&&l.ts.slice(0,10)===today()&&['sent','delivered'].includes(l.result)).length}
+function fill(t,c){const ct=S.settings.contact?'\n\n'+S.settings.contact:'';return t.replace(/\{handle\}/g,c.handle).replace(/\{name\}/g,c.name||c.handle).replace(/\{posts30\}/g,c.posts30||'').replace(/\{contact\}/g,ct?' '+S.settings.contact:'')}
+function blocked(c,ch){ // guardrails
+ if(S.stopped)return'All sending is stopped (guideline notice). Clear it in Settings.';
+ if(c.flag==='skip')return'Marked do-not-contact.';
+ if(c.flag==='bound'&&ch==='invite')return'Already bound.';
+ if(ch==='email'&&!c.email)return'No email on file.';
+ if(sentToday(ch)>=S.settings.caps[ch])return'Daily cap reached for '+CH[ch]+' ('+S.settings.caps[ch]+').';
+ if(ch==='invite'){const d=S.settings.inviteDays*864e5,r=touches(c.handle,'invite').filter(l=>['sent','delivered'].includes(l.result)).pop();if(r&&Date.now()-new Date(r.ts)<d)return'Invited within the last '+S.settings.inviteDays+' days.'}
+ if(touches(c.handle,ch).some(l=>l.result==='replied'))return'Already replied on this channel.';
+ return''}
+function addLog(handle,channel,result,note,text){S.log.push({ts:new Date().toISOString(),handle,channel,result,note:note||'',text:text||''});save();render()}
+// ---------- list ----------
+function shown(){const q=$('#q').value.toLowerCase(),st=$('#fstat').value,mn=+$('#fmin').value||0,em=$('#femail').checked;
+ return Object.values(S.creators).filter(c=>(!q||(c.handle+' '+(c.name||'')+' '+(c.bio||'')+' '+(c.email||'')).toLowerCase().includes(q))&&(!st||status(c)===st)&&(+c.posts30||0)>=mn&&(!em||c.email)&&(['all','campaign','log','templates','settings'].includes(view)||touches(c.handle,view).length||true)).sort((a,b)=>(+b.posts30||0)-(+a.posts30||0))}
+function renderList(){const rows=shown();$('#rows').innerHTML=rows.slice(0,400).map(c=>{const s=status(c),cls={new:'',contacted:'warn',replied:'ok',bound:'ok',skip:'bad'}[s];
+ return `<div class="row ${sel===c.handle?'sel':''}" data-h="${esc(c.handle)}"><input type="checkbox" class="ck" ${checked.has(c.handle)?'checked':''}><div class="av">${esc(c.handle[0]||'?').toUpperCase()}</div><div class="rm"><div class="rn">@${esc(c.handle)}</div><div class="rs">${esc(c.posts30||'?')} posts/30d · ${esc(c.email||'no email')}</div></div><span class="pill ${cls}">${s}</span></div>`}).join('')||'<div class="rs" style="padding:20px">No creators yet. Open Settings & data to import your CSVs.</div>';
+ $('#caps').textContent='Today\n'+Object.keys(CH).map(k=>CH[k]+': '+sentToday(k)+'/'+S.settings.caps[k]).join('\n')+(S.stopped?'\n⛔ STOPPED':'')}
+// ---------- detail ----------
+function renderDetail(){const d=$('#detail');
+ if(view==='campaign')return d.innerHTML=campaignHtml();
+ if(view==='log')return d.innerHTML=logHtml();
+ if(view==='templates')return d.innerHTML=templatesHtml();
+ if(view==='settings')return d.innerHTML=settingsHtml();
+ const c=S.creators[sel];if(!c)return d.innerHTML='<h2>Pick a creator</h2><p class="mut">Select one from the list to see their thread and send on a channel. Tick several to build a campaign.</p>';
+ const ch=['invite','dm','email','rednote','whatsapp'].includes(view)?view:'dm',t=S.templates[ch];
+ const text=ch==='email'?fill(t.body,c):fill(t.body,c),subj=ch==='email'?fill(t.subject,c):'',b=blocked(c,ch);
+ d.innerHTML=`<h2>@${esc(c.handle)} <span class="pill">${status(c)}</span></h2><div class="mut">${esc(c.name||'')} ${esc(c.email||'')} · ${esc(c.posts30||'?')} posts/30d</div><div class="mut">${esc(c.bio||'')}</div>
+ <div class="card"><div class="flex" id="chsel">${Object.keys(CH).map(k=>`<button class="btn ${k===ch?'':'sec'}" data-ch2="${k}">${CH[k]}</button>`).join('')}</div>
+ ${b?`<div class="warnbox">${esc(b)}</div>`:''}
+ ${ch==='email'?`<p><input id="subj" style="width:100%" value="${esc(subj)}"></p>`:''}
+ <textarea id="msg">${esc(text)}</textarea><div class="flex" style="margin-top:8px"><button class="btn" id="open" ${b?'disabled':''}>Open ${CH[ch]} & copy text</button><button class="btn sec" id="mark" ${b?'disabled':''}>Mark sent</button><button class="btn sec" id="failed">Mark failed</button><button class="btn sec" id="replied">Mark replied</button></div>
+ <p class="mut" style="font-size:12px">Sending happens in your own logged-in tab. This hub opens the right place and logs what you confirm.</p></div>
+ <div class="card"><b>Thread</b>${touches(c.handle).map(l=>`<div class="msg out"><div class="mut" style="font-size:11px">${esc(l.ts.slice(0,16).replace('T',' '))} · ${esc(CH[l.channel]||l.channel)} · ${esc(l.result)}</div>${esc(l.text||l.note)}</div>`).join('')||'<span class="mut"> nothing yet</span>'}</div>
+ <div class="flex"><button class="btn sec" id="fbound">Flag bound</button><button class="btn sec" id="fskip">Flag do-not-contact</button><button class="btn sec" id="fclear">Clear flag</button></div>`;
+ d.querySelectorAll('[data-ch2]').forEach(b=>b.onclick=()=>{view=b.dataset.ch2;setNav();renderDetail()});
+ $('#open').onclick=()=>doOpen(c,ch);$('#mark').onclick=()=>{addLog(c.handle,ch,'sent','',$('#msg').value);lastSend=Date.now()};
+ $('#failed').onclick=()=>addLog(c.handle,ch,'failed','');$('#replied').onclick=()=>addLog(c.handle,ch,'replied','');
+ $('#fbound').onclick=()=>{c.flag='bound';save();render()};$('#fskip').onclick=()=>{c.flag='skip';save();render()};$('#fclear').onclick=()=>{delete c.flag;save();render()}}
+function doOpen(c,ch){const m=$('#msg')?.value||'';navigator.clipboard?.writeText(m).catch(()=>{});
+ const u={email:()=>'https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(c.email)+'&su='+encodeURIComponent($('#subj')?.value||'')+'&body='+encodeURIComponent(m),
+  dm:()=>'https://www.tiktok.com/@'+encodeURIComponent(c.handle),invite:()=>S.settings.partnerUrl,
+  rednote:()=>'https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent(c.handle),
+  whatsapp:()=>c.phone?'https://wa.me/'+c.phone.replace(/\D/g,'')+'?text='+encodeURIComponent(m):'https://web.whatsapp.com/'}[ch]();window.open(u,'_blank','noopener')}
+// ---------- campaign ----------
+function campaignHtml(){const ch=S.camCh||'email',ids=[...checked];
+ const ok=ids.map(h=>S.creators[h]).filter(Boolean),elig=ok.filter(c=>!blocked(c,ch));
+ const gap=Math.max(0,S.settings.gapMin*60-(Date.now()-lastSend)/1e3);
+ return `<h2>Campaign queue</h2><p class="mut">Tick creators in the list, pick a channel, then step through one at a time. Each send is confirmed by you, throttled to the daily cap with a ${S.settings.gapMin}-minute gap.</p>
+ <div class="card flex"><select id="camch">${Object.keys(CH).map(k=>`<option value="${k}" ${k===ch?'selected':''}>${CH[k]}</option>`).join('')}</select><b>${ids.length}</b> selected · <b>${elig.length}</b> eligible · ${sentToday(ch)}/${S.settings.caps[ch]} sent today</div>
+ ${ok.length-elig.length?`<div class="warnbox">${ok.length-elig.length} skipped by guardrails:<br>${ok.filter(c=>blocked(c,ch)).slice(0,8).map(c=>'@'+esc(c.handle)+': '+esc(blocked(c,ch))).join('<br>')}</div>`:''}
+ ${elig[0]?(()=>{const c=elig[0],tt=S.templates[ch];return `<div class="card"><b>Next: @${esc(c.handle)}</b> (${elig.length} left)${ch==='email'?`<p><input id="csubj" style="width:100%" value="${esc(fill(tt.subject,c))}"></p>`:''}<textarea id="cmsg">${esc(fill(tt.body,c))}</textarea><div class="flex" style="margin-top:8px"><button class="btn" id="cnext" ${gap>0?'disabled':''}>${gap>0?'Wait '+Math.ceil(gap/60)+' min':'Open & copy'}</button><button class="btn sec" id="cmark">Mark sent, next</button><button class="btn sec" id="cskip">Skip</button></div></div>`})():'<div class="card mut">Nothing eligible. Select creators in the list.</div>'}
+ <button class="btn bad" id="stopall">⛔ Guideline notice hit: stop all sending</button>`}
+// ---------- log / templates / settings ----------
+function logHtml(){const rows=[...S.log].reverse().slice(0,500);return `<h2>Touch log</h2><div class="flex"><button class="btn sec" id="explog">Export CSV</button><span class="mut">${S.log.length} touches</span></div><div class="card"><table><tr><th>When</th><th>Creator</th><th>Channel</th><th>Result</th><th>Note</th></tr>${rows.map(l=>`<tr><td>${esc(l.ts.slice(0,16).replace('T',' '))}</td><td>@${esc(l.handle)}</td><td>${esc(CH[l.channel]||l.channel)}</td><td>${esc(l.result)}</td><td>${esc(l.note)}</td></tr>`).join('')}</table></div>`}
+function templatesHtml(){return `<h2>Templates</h2><p class="mut">Variables: {handle} {name} {posts30} {contact}. Vary DM wording: near-identical DMs get flagged.</p>`+Object.keys(CH).map(k=>`<div class="card"><b>${CH[k]}</b>${k==='email'?`<p><input data-t="${k}.subject" style="width:100%" value="${esc(S.templates[k].subject)}"></p>`:''}<textarea data-t="${k}.body">${esc(S.templates[k].body)}</textarea></div>`).join('')}
+function settingsHtml(){const s=S.settings;return `<h2>Settings & data</h2>
+ <div class="card"><b>Import creators CSV</b><p class="mut">Columns: handle, email, posts_30d (or go_posts_30d), bio, name, phone. Extra columns are ignored.</p><input type="file" id="impc" accept=".csv"></div>
+ <div class="card"><b>Import outreach log CSV</b><p class="mut">Your existing outreach-log.csv (date,handle,...,outreach_method,...,result,note).</p><input type="file" id="impl" accept=".csv"></div>
+ <div class="card"><b>Contact line (added to messages)</b><p><input id="scontact" style="width:100%" value="${esc(s.contact)}" placeholder="e.g. Happy to chat on WhatsApp at +1 ..."></p><p class="mut">Stored only in this browser, never in the repo.</p>
+ <b>Daily caps</b><div class="flex">${Object.keys(CH).map(k=>`<label>${CH[k]} <input type="number" class="cap" data-k="${k}" value="${s.caps[k]}" style="width:60px"></label>`).join('')}</div>
+ <p><label>Minutes between sends <input type="number" id="sgap" value="${s.gapMin}" style="width:60px"></label> <label>Days between invites <input type="number" id="sinv" value="${s.inviteDays}" style="width:60px"></label></p>
+ <p><label>Partner Center URL <input id="spu" style="width:100%" value="${esc(s.partnerUrl)}"></label></p><button class="btn" id="ssave">Save</button></div>
+ <div class="card"><b>Sending is ${S.stopped?'STOPPED':'enabled'}</b> <button class="btn sec" id="stoggle">${S.stopped?'Re-enable':'Stop all'}</button></div>
+ <div class="card"><b>Data</b><p class="mut">Everything lives in this browser's storage. Export before clearing it.</p><div class="flex"><button class="btn sec" id="expall">Export backup JSON</button><button class="btn sec" id="impall">Import backup JSON</button><input type="file" id="impallf" accept=".json" hidden><button class="btn bad" id="wipe">Erase all</button></div></div>`}
+function csv(t){const rows=[];let r=[],f='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];if(q){if(ch=='"'){if(t[i+1]=='"'){f+='"';i++}else q=false}else f+=ch}else if(ch=='"')q=true;else if(ch==','){r.push(f);f=''}else if(ch=='\n'||ch=='\r'){if(ch=='\r'&&t[i+1]=='\n')i++;r.push(f);f='';if(r.length>1||r[0]!=='')rows.push(r);r=[]}else f+=ch}if(f||r.length){r.push(f);rows.push(r)}
+ const h=rows.shift().map(x=>x.trim().toLowerCase());return rows.map(r=>Object.fromEntries(h.map((k,i)=>[k,(r[i]||'').trim()])))}
+function download(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text]));a.download=name;a.click()}
+function toCsv(rows,cols){return [cols.join(',')].concat(rows.map(r=>cols.map(c=>'"'+String(r[c]??'').replace(/"/g,'""')+'"').join(','))).join('\n')}
+const M={agency_invite:'invite',tiktok_dm:'dm',email:'email',rednote:'rednote',whatsapp:'whatsapp'};
+function bindExtra(){const d=$('#detail');
+ d.querySelector('#camch')&&(d.querySelector('#camch').onchange=e=>{S.camCh=e.target.value;save();renderDetail()});
+ const cm=$('#cmsg');if(cm){const ch=S.camCh||'email',c=[...checked].map(h=>S.creators[h]).find(c=>c&&!blocked(c,ch));
+  $('#cnext')&&($('#cnext').onclick=()=>{const keep=$('#msg');window.__m=cm.value;navigator.clipboard?.writeText(cm.value).catch(()=>{});const cs=$('#csubj')?.value||'';const u=ch==='email'?'https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(c.email)+'&su='+encodeURIComponent(cs)+'&body='+encodeURIComponent(cm.value):ch==='dm'?'https://www.tiktok.com/@'+c.handle:ch==='invite'?S.settings.partnerUrl:ch==='rednote'?'https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent(c.handle):'https://web.whatsapp.com/';window.open(u,'_blank','noopener')});
+  $('#cmark').onclick=()=>{addLog(c.handle,ch,'sent','campaign',cm.value);lastSend=Date.now();checked.delete(c.handle);render()};
+  $('#cskip').onclick=()=>{checked.delete(c.handle);render()}}
+ $('#stopall')&&($('#stopall').onclick=()=>{S.stopped=true;save();render()});
+ $('#explog')&&($('#explog').onclick=()=>download('outreach-log-'+today()+'.csv',toCsv(S.log,['ts','handle','channel','result','note'])));
+ d.querySelectorAll('[data-t]').forEach(el=>el.oninput=()=>{const[k,f]=el.dataset.t.split('.');S.templates[k][f]=el.value;save()});
+ $('#impc')&&($('#impc').onchange=async e=>{const rows=csv(await e.target.files[0].text());let n=0;rows.forEach(r=>{const h=(r.handle||r.tiktok_handle||'').replace(/^@/,'');if(!h)return;const c=S.creators[h]||(S.creators[h]={handle:h});c.email=r.email||c.email||'';c.posts30=r.posts_30d||r.go_posts_30d||r.posts30||c.posts30||'';c.posts7=r.go_posts_7d||c.posts7||'';c.bio=r.bio||c.bio||'';c.name=r.name||c.name||'';c.phone=r.phone||c.phone||'';n++});save();alert('Imported '+n+' creators');render()});
+ $('#impl')&&($('#impl').onchange=async e=>{const rows=csv(await e.target.files[0].text());let n=0;rows.forEach(r=>{const h=(r.handle||'').split(' ')[0].replace(/^@/,'');if(!h)return;const m=(r.outreach_method||'').replace(/\(.*/,'');const ch=M[m];if(!S.creators[h])S.creators[h]={handle:h,email:r.contact_address&&r.contact_address.includes('@')?r.contact_address:''};if(!ch&&r.result==='skipped'){S.creators[h].flag='skip';return}if(!ch)return;S.log.push({ts:(r.date||today())+'T12:00:00.000Z',handle:h,channel:ch,result:r.result||'sent',note:r.note||'',text:''});n++});save();alert('Imported '+n+' touches');render()});
+ $('#ssave')&&($('#ssave').onclick=()=>{const s=S.settings;s.contact=$('#scontact').value;s.gapMin=+$('#sgap').value;s.inviteDays=+$('#sinv').value;s.partnerUrl=$('#spu').value;d.querySelectorAll('.cap').forEach(i=>s.caps[i.dataset.k]=+i.value);save();render()});
+ $('#stoggle')&&($('#stoggle').onclick=()=>{S.stopped=!S.stopped;save();render()});
+ $('#expall')&&($('#expall').onclick=()=>download('outreach-hub-backup-'+today()+'.json',JSON.stringify(S)));
+ $('#impall')&&($('#impall').onclick=()=>$('#impallf').click());
+ $('#impallf')&&($('#impallf').onchange=async e=>{S=merge(structuredClone(DEF),JSON.parse(await e.target.files[0].text()));save();render()});
+ $('#wipe')&&($('#wipe').onclick=()=>{if(confirm('Erase all creators, log and settings in this browser?')){localStorage.removeItem(KEY);S=load();render()}})}
+function setNav(){document.querySelectorAll('#channels button').forEach(b=>b.classList.toggle('active',b.dataset.ch===view))}
+function render(){renderList();renderDetail();bindExtra()}
+document.querySelectorAll('#channels button').forEach(b=>b.onclick=()=>{view=b.dataset.ch;setNav();render()});
+['q','fstat','fmin','femail'].forEach(i=>$('#'+i).oninput=renderList);
+$('#selall').onchange=e=>{shown().forEach(c=>e.target.checked?checked.add(c.handle):checked.delete(c.handle));render()};
+$('#rows').onclick=e=>{const r=e.target.closest('.row');if(!r)return;const h=r.dataset.h;if(e.target.classList.contains('ck')){e.target.checked?checked.add(h):checked.delete(h);if(view==='campaign')renderDetail(),bindExtra();return}sel=h;if(['campaign','log','templates','settings'].includes(view)){view='all';setNav()}render()};
+render();
