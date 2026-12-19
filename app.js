@@ -43,13 +43,14 @@ function followupsHtml(){const L=dueList(),due=L.filter(x=>x.due),later=L.filter
  <div class="card"><b>Later</b>${later.slice(0,60).map(row).join('')||'<p class="mut">none</p>'}</div>`}
 // ---------- list ----------
 function shown(){const q=$('#q').value.toLowerCase(),st=$('#fstat').value,mn=+$('#fmin').value||0,em=$('#femail').checked;
- return Object.values(S.creators).filter(c=>(!q||(c.handle+' '+(c.name||'')+' '+(c.bio||'')+' '+(c.email||'')).toLowerCase().includes(q))&&(!st||status(c)===st)&&(+c.posts30||0)>=mn&&(!em||c.email)&&(['all','campaign','log','templates','settings','sources','followups'].includes(view)||touches(c.handle,view).length||true)).sort((a,b)=>(+b.posts30||0)-(+a.posts30||0))}
+ return Object.values(S.creators).filter(c=>(!q||(c.handle+' '+(c.name||'')+' '+(c.bio||'')+' '+(c.email||'')).toLowerCase().includes(q))&&(!st||status(c)===st)&&(+c.posts30||0)>=mn&&(!em||c.email)&&(['all','campaign','log','templates','settings','sources','followups','support'].includes(view)||touches(c.handle,view).length||true)).sort((a,b)=>(+b.posts30||0)-(+a.posts30||0))}
 function renderList(){const rows=shown();$('#rows').innerHTML=rows.slice(0,400).map(c=>{const s=status(c),cls={new:'',contacted:'warn',replied:'ok',bound:'ok',skip:'bad'}[s];
  return `<div class="row ${sel===c.handle?'sel':''}" data-h="${esc(c.handle)}"><input type="checkbox" class="ck" ${checked.has(c.handle)?'checked':''}><div class="av">${esc(c.handle[0]||'?').toUpperCase()}</div><div class="rm"><div class="rn">@${esc(c.handle)}</div><div class="rs">${esc(c.posts30||'?')} posts/30d · ${esc(c.email||'no email')}</div></div><span class="pill ${cls}">${s}</span></div>`}).join('')||'<div class="rs" style="padding:20px">No creators yet. Open Settings & data to import your CSVs.</div>';
  $('#caps').textContent='Today\n'+Object.keys(CH).map(k=>CH[k]+': '+sentToday(k)+'/'+S.settings.caps[k]).join('\n')+(S.stopped?'\n⛔ STOPPED':'')}
 // ---------- detail ----------
 function renderDetail(){const d=$('#detail');
  if(view==='sources')return d.innerHTML=sourcesHtml();
+ if(view==='support'){d.innerHTML=supHtml();return supBind()}
  if(view==='followups')return d.innerHTML=followupsHtml();
  if(view==='campaign')return d.innerHTML=campaignHtml();
  if(view==='log')return d.innerHTML=logHtml();
