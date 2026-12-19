@@ -16,30 +16,34 @@ const FAQ=[
 ['Gmail compose opens but nothing is filled','Allow pop-ups for this site. The email link pre-fills recipient, subject and body. Check you are signed in to the right Gmail account.'],
 ['RedNote or other platforms','Use the Open button to go to the search page, find the creator and message them there, then Mark sent. Add notes in the creator history.'],
 ['Reset everything','Settings & data, Erase. Export first if you want a backup.']];
+const SUP_LOG=[],SUP_HIST=[];
+const SUP_CHIPS=['How do I install the extension?','Scouting returns 0 creators','Where is my data stored?','How do I send an invite or DM?'];
 function supHtml(){const k=localStorage.getItem(SUP_KEY);
- return `<h2>Support</h2><p class="mut">Setup help for this hub. Search the guide, or ask the AI assistant.</p>
- <div class="card"><b>Search the guide</b><input id="supq" placeholder="e.g. extension, backup, invite" style="width:100%;margin:8px 0"><div id="supfaq">${supFaq('')}</div></div>
- <div class="card"><b>Ask the AI assistant</b>
-  <p class="mut">Uses your own Anthropic API key, stored only in this browser. Your key and questions go directly to api.anthropic.com. Do not paste creator emails or other private data.</p>
-  <div class="flex"><input id="supkey" type="password" placeholder="${k?'Key saved in this browser':'Paste your Anthropic API key'}" style="flex:1"><button class="btn sec" id="supsave">Save key</button>${k?'<button class="btn sec" id="supclr">Remove key</button>':''}</div>
-  <div id="supchat" style="max-height:340px;overflow:auto;margin:10px 0"></div>
-  <div class="flex"><input id="supmsg" placeholder="Describe the problem" style="flex:1"><button class="btn" id="supsend">Ask</button></div>
-  <p class="mut">No key? Copy the guide into Claude or ChatGPT: <button class="btn sec" id="supcopy">Copy guide + question prompt</button></p></div>`}
-function supFaq(q){q=q.toLowerCase();const L=FAQ.filter(f=>!q||(f[0]+' '+f[1]).toLowerCase().includes(q));
- return L.length?L.map(f=>`<details style="margin:6px 0"><summary><b>${esc(f[0])}</b></summary><p>${esc(f[1])}</p></details>`).join(''):'<p class="mut">No match. Try the AI assistant below.</p>'}
-const SUP_HIST=[];
-async function supAsk(text){const key=localStorage.getItem(SUP_KEY);const box=document.getElementById('supchat');
- const add=(who,t)=>{const p=document.createElement('div');p.className='msg '+(who==='You'?'out':'in');p.innerHTML='<b>'+who+'</b><div style="white-space:pre-wrap"></div>';p.lastChild.textContent=t;box.appendChild(p);box.scrollTop=box.scrollHeight;return p.lastChild};
- add('You',text);if(!key){add('Assistant','Save your Anthropic API key first, or use the copy button.');return}
- SUP_HIST.push({role:'user',content:text});const out=add('Assistant','…');
+ return `<div style="display:flex;flex-direction:column;height:calc(100vh - 60px)">
+ <div class="flex" style="justify-content:space-between"><div><h2>Support</h2><span class="mut">Ask anything about setting up or using the hub.</span></div>
+ <details style="text-align:right"><summary class="mut" style="cursor:pointer">AI settings</summary><div class="card" style="text-align:left;width:340px;position:absolute;right:20px;z-index:5"><p class="mut">Optional: paste an Anthropic API key for full AI answers. It stays in this browser and goes only to api.anthropic.com. Without one, the assistant answers from the built-in guide.</p><div class="flex"><input id="supkey" type="password" placeholder="${k?'Key saved in this browser':'sk-ant-…'}" style="flex:1"><button class="btn sec" id="supsave">Save</button>${k?'<button class="btn sec" id="supclr">Remove</button>':''}</div><p><button class="btn sec" id="supcopy">Copy guide + prompt for another AI</button></p></div></details></div>
+ <div id="supchat" style="flex:1;overflow:auto;margin:10px 0"></div>
+ <div id="supchips" class="flex" style="margin-bottom:8px">${SUP_CHIPS.map(c=>`<button class="btn sec supchip">${esc(c)}</button>`).join('')}</div>
+ <div class="flex"><input id="supmsg" placeholder="Type your question and press Enter" style="flex:1" autofocus><button class="btn" id="supsend">Send</button></div></div>`}
+function supLocal(q){const w=q.toLowerCase().split(/\W+/).filter(x=>x.length>2);const sc=FAQ.map(f=>{const t=(f[0]+' '+f[1]).toLowerCase();return[w.reduce((n,x)=>n+(t.includes(x)?1:0),0),f]}).sort((a,b)=>b[0]-a[0]);
+ const top=sc.filter(x=>x[0]>0).slice(0,2);return top.length?top.map(x=>x[1][0]+'\n'+x[1][1]).join('\n\n'):'I could not find that in the built-in guide. Try rephrasing, or add an Anthropic API key under AI settings for full answers.'}
+function supDraw(){const box=document.getElementById('supchat');if(!box)return;box.innerHTML='';
+ if(!SUP_LOG.length){const p=document.createElement('div');p.className='msg in';p.innerHTML='<b>Assistant</b><div style="white-space:pre-wrap">Hi! I can help with installing the extension, scouting, sending and logging, backups and more. What are you stuck on?</div>';box.appendChild(p)}
+ SUP_LOG.forEach(m=>{const p=document.createElement('div');p.className='msg '+(m.who==='You'?'out':'in');p.innerHTML='<b>'+m.who+'</b><div style="white-space:pre-wrap"></div>';p.lastChild.textContent=m.text;box.appendChild(p)});box.scrollTop=box.scrollHeight;
+ const c=document.getElementById('supchips');if(c)c.style.display=SUP_LOG.length?'none':''}
+async function supAsk(text){const key=localStorage.getItem(SUP_KEY);
+ SUP_LOG.push({who:'You',text});const reply={who:'Assistant',text:'…'};SUP_LOG.push(reply);supDraw();
+ if(!key){reply.text=supLocal(text);supDraw();return}
+ SUP_HIST.push({role:'user',content:text});
  const sys='You are the setup assistant for the ENTROPI Outreach Hub, a static website that helps recruit creators on TikTok GO, RedNote and other platforms. Data lives only in the browser. Sending happens in the user\'s own tabs; the hub logs what they confirm. Answer briefly and practically using this guide:\n'+FAQ.map(f=>f[0]+': '+f[1]).join('\n');
  try{const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:SUP_MODEL,max_tokens:700,system:sys,messages:SUP_HIST.slice(-10)})});
-  const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);const a=j.content.map(x=>x.text||'').join('');SUP_HIST.push({role:'assistant',content:a});out.textContent=a}
- catch(e){SUP_HIST.pop();out.textContent='Could not reach the assistant: '+e.message}}
-function supBind(){const $$=s=>document.querySelector(s);
- $$('#supq').oninput=e=>$$('#supfaq').innerHTML=supFaq(e.target.value);
+  const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);const a=j.content.map(x=>x.text||'').join('');SUP_HIST.push({role:'assistant',content:a});reply.text=a}
+ catch(e){SUP_HIST.pop();reply.text='Could not reach the AI ('+e.message+'). Here is what the guide says:\n\n'+supLocal(text)}
+ supDraw()}
+function supBind(){const $$=s=>document.querySelector(s);supDraw();
  $$('#supsave').onclick=()=>{const v=$$('#supkey').value.trim();if(v){localStorage.setItem(SUP_KEY,v);renderDetail()}};
  $$('#supclr')&&($$('#supclr').onclick=()=>{localStorage.removeItem(SUP_KEY);renderDetail()});
  const go=()=>{const m=$$('#supmsg'),t=m.value.trim();if(t){m.value='';supAsk(t)}};
  $$('#supsend').onclick=go;$$('#supmsg').onkeydown=e=>{if(e.key==='Enter')go()};
+ document.querySelectorAll('.supchip').forEach(b=>b.onclick=()=>supAsk(b.textContent));
  $$('#supcopy').onclick=()=>{navigator.clipboard?.writeText('I need help with the ENTROPI Outreach Hub (a static browser app). Guide:\n'+FAQ.map(f=>f[0]+': '+f[1]).join('\n')+'\n\nMy problem: ');$$('#supcopy').textContent='Copied'}}
